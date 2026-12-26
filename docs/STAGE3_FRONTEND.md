@@ -52,11 +52,11 @@ role-aware: staff/admin see the claims-review surface; anonymous users see only 
 1. Start the API (`src/LostAndFound.Api`) — it applies the EF migration and seeds on first run.
    It must listen on the URL set in the Client's `wwwroot/appsettings.json` (`ApiBaseUrl`).
 2. Start the Client (`src/LostAndFound.Client`). Update `ApiBaseUrl` to the API's actual address
-   (e.g. `https://localhost:7070`).
+   (default `http://localhost:5074`).
 
-> Both projects must run; the Client calls the API over HTTP. CORS is **not** configured yet —
-> run them on their dev URLs and keep `ApiBaseUrl` pointing at the API. Add CORS in `Program.cs`
-> if you later host them on different origins.
+> Both projects must run; the Client calls the API over HTTP. The API only accepts browser requests
+> from the origins in `Cors:AllowedOrigins` (default: the Client's dev URLs `http://localhost:5228`
+> and `https://localhost:7132`). Add your real origin there if you host the Client elsewhere.
 
 ---
 

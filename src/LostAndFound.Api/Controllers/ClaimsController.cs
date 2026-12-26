@@ -13,7 +13,7 @@ public class ClaimsController : ApiControllerBase
 
     public ClaimsController(IClaimService claims) => _claims = claims;
 
-    [HttpGet]
+    [HttpGet("claims")]
     [Authorize(Roles = Roles.Staff + "," + Roles.Admin)]
     public async Task<IActionResult> All() =>
         ToAction(await _claims.GetAllAsync());

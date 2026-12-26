@@ -35,7 +35,8 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse?> RegisterAsync(RegisterRequest request)
     {
-        var role = Roles.All.Contains(request.Role) ? request.Role : Roles.Student;
+        // Self-registration always creates a Student. Staff/Admin roles must be granted by an administrator.
+        const string role = Roles.Student;
 
         var user = new ApplicationUser
         {

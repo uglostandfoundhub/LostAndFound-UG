@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using LostAndFound.Domain.Enums;
 
 namespace LostAndFound.Shared.Dtos.Claims;
@@ -20,12 +21,18 @@ public class ClaimDto
 
 public class CreateClaimRequest
 {
+    [Required, MaxLength(1000)]
     public string VerificationAnswer { get; set; } = string.Empty;
+
+    [MaxLength(1000)]
     public string? SupportingDetails { get; set; }
 }
 
 public class ReviewClaimRequest
 {
+    [EnumDataType(typeof(ClaimStatus))]
     public ClaimStatus Status { get; set; }
+
+    [MaxLength(1000)]
     public string? ReviewNotes { get; set; }
 }

@@ -24,7 +24,7 @@
     <div class="col-md-8">
         <div class="form-group mb-2">
             <label>Type</label>
-            <select class="form-select" @bind="typeValue">
+            <select class="form-select" @bind="TypeValue">
                 <option value="0">Lost</option>
                 <option value="1">Found</option>
             </select>
@@ -86,7 +86,16 @@
     private bool busy;
 
     private CreateItemRequest model = new();
-    private string typeValue = "0";
+    // Bound straight to model.Type so dependent fields (verification question) react immediately.
+    private string TypeValue
+    {
+        get => ((int)model.Type).ToString();
+        set
+        {
+            model.Type = (ItemType)int.Parse(value);
+            if (model.Type != ItemType.Found) model.VerificationQuestion = null;
+        }
+    }
     private string categoryValue = string.Empty;
     private string locationValue = string.Empty;
     private string dateStr = string.Empty;
@@ -128,7 +137,6 @@
 
         busy = true;
 
-        model.Type = (ItemType)int.Parse(typeValue);
         model.CategoryId = int.Parse(categoryValue);
         model.LocationId = int.Parse(locationValue);
         model.DateOccurred = DateTime.TryParse(dateStr, out var d) ? d : DateTime.UtcNow;

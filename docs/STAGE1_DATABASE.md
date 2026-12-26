@@ -135,13 +135,19 @@ convention.
 
 ## 5. Default seeded admin
 
-```
-Email:    admin@ug.edu.gh
-Password: Admin@123!
+The admin account is created on first run **only if a password is configured** — it is never
+hardcoded. Set it in `appsettings.Development.json` (gitignored), user secrets or an environment
+variable:
+
+```json
+"SeedAdmin": {
+  "Email": "admin@ug.edu.gh",
+  "Password": "<a strong password>"
+}
 ```
 
-**Change this before deployment.** It is fine for local development and the demo, but it
-must not survive into anything public.
+If `SeedAdmin:Password` is missing and no admin exists yet, seeding is skipped with a warning.
+An admin account that already exists in the database is left unchanged.
 
 ---
 

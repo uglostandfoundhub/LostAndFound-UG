@@ -25,6 +25,7 @@ public class MatchService : IMatchService
         var matches = await _db.ItemMatches
             .Include(m => m.LostItem)
             .Include(m => m.FoundItem)
+            .Where(m => !m.IsDismissed)
             .Where(m => m.LostItem.ReportedById == userId || m.FoundItem.ReportedById == userId)
             .OrderByDescending(m => m.Score)
             .ToListAsync(ct);
@@ -66,14 +67,18 @@ public class MatchService : IMatchService
             _db.ItemMatches.Add(match);
             await _db.SaveChangesAsync(ct);
 
-            var otherPartyId = item.Type == ItemType.Lost ? candidate.ReportedById : item.ReportedById;
-            _db.Notifications.Add(new Notification
+            // The current user already sees the result; tell the owner of the other report.
+            if (candidate.ReportedById != userId)
             {
-                UserId = otherPartyId,
-                Title = "Possible match found",
-                Message = $"We found a possible match for \"{candidate.Title}\" related to your report \"{item.Title}\".",
-                RelatedItemId = item.Id
-            });
+                _db.Notifications.Add(new Notification
+                {
+                    UserId = candidate.ReportedById,
+                    Title = "Possible match found",
+                    Message = $"Your report \"{candidate.Title}\" may match the {item.Type.ToString().ToLowerInvariant()} item \"{item.Title}\".",
+                    RelatedItemId = item.Id
+                });
+                await _db.SaveChangesAsync(ct);
+            }
 
             created.Add(Map(await _db.ItemMatches
                 .Include(m => m.LostItem).Include(m => m.FoundItem)

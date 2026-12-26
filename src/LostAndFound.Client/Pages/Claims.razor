@@ -17,6 +17,7 @@
 @if (isStaffOrAdmin)
 {
     <p class="text-muted">Reviewing mode — all pending claims.</p>
+    @if (!string.IsNullOrEmpty(reviewError)) { <div class="alert alert-danger">@reviewError</div> }
     @if (loading) { <p>Loading...</p> }
     else if (allClaims is null) { <div class="alert alert-warning">Could not load claims.</div> }
     else if (allClaims.Count == 0) { <p>No claims yet.</p> }
@@ -75,6 +76,7 @@ else
     private bool loading = true;
     private IReadOnlyList<ClaimDto>? allClaims;
     private IReadOnlyList<ClaimDto>? mine;
+    private string reviewError = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -96,7 +98,9 @@ else
 
     private async Task Review(int id, ClaimStatus status)
     {
-        await Api.ReviewClaimAsync(id, new ReviewClaimRequest { Status = status });
+        reviewError = string.Empty;
+        var result = await Api.ReviewClaimAsync(id, new ReviewClaimRequest { Status = status });
+        if (result is null) reviewError = "Could not review that claim. It may already have been reviewed, or another claim on the item was approved.";
         allClaims = await Api.GetAllClaimsAsync();
     }
 }

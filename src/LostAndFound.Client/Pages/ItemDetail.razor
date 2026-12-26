@@ -54,9 +54,10 @@ else
                 </div>
             }
 
-            @if (isOwner)
+            @if (isOwner || isStaffOrAdmin)
             {
-                <button class="btn btn-danger mb-3" @onclick="DeleteItem">Delete my report</button>
+                <button class="btn btn-danger mb-3" @onclick="DeleteItem">@(isOwner ? "Delete my report" : "Delete report")</button>
+                @if (!string.IsNullOrEmpty(deleteError)) { <div class="alert alert-danger">@deleteError</div> }
             }
 
             @if (isStaffOrAdmin && claims is not null)
@@ -95,6 +96,7 @@ else
     private string claimError = string.Empty;
     private bool claimBusy;
     private bool claimDone;
+    private string deleteError = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -122,11 +124,18 @@ else
     {
         claimBusy = true;
         claimError = string.Empty;
-        var result = await Api.CreateClaimAsync(Id, new CreateClaimRequest { VerificationAnswer = claimAnswer });
-        claimBusy = false;
-        if (result is null)
+        if (string.IsNullOrWhiteSpace(claimAnswer))
         {
-            claimError = "Could not submit the claim.";
+            claimError = "Please enter an answer.";
+            claimBusy = false;
+            return;
+        }
+
+        var (claim, apiError) = await Api.CreateClaimAsync(Id, new CreateClaimRequest { VerificationAnswer = claimAnswer });
+        claimBusy = false;
+        if (claim is null)
+        {
+            claimError = apiError ?? "Could not submit the claim.";
             return;
         }
         claimDone = true;
@@ -134,9 +143,14 @@ else
 
     private async Task DeleteItem()
     {
+        deleteError = string.Empty;
         if (await Api.DeleteItemAsync(Id))
         {
-            Nav.NavigateTo("/my-items");
+            Nav.NavigateTo(isOwner ? "/my-items" : "/items");
+        }
+        else
+        {
+            deleteError = "Could not delete this report.";
         }
     }
 }

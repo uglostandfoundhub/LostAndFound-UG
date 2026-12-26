@@ -17,12 +17,21 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 
+// Only the configured client origins may call the API from a browser.
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+if (allowedOrigins is null || allowedOrigins.Length == 0)
+    allowedOrigins = new[] { "http://localhost:5228", "https://localhost:7132" };
+
 builder.Services.AddCors(options =>
     options.AddPolicy("AllowClient", policy =>
-        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? "dev_insecure_key_change_me_at_least_32_characters_long";
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+    throw new InvalidOperationException(
+        "Jwt:Key must be configured (at least 32 characters). Set it in appsettings.Development.json, user secrets or an environment variable.");
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "LostAndFoundApi";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "LostAndFoundClient";
 builder.Services.AddAuthentication(options =>
     {
         options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -37,8 +46,8 @@ builder.Services.AddAuthentication(options =>
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
         };
     });
@@ -74,7 +83,15 @@ using (var scope = app.Services.CreateScope())
     var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
 
-    await DbSeeder.SeedAsync(context, userManager, roleManager);
+    var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("DbSeeder");
+
+    await DbSeeder.SeedAsync(
+        context,
+        userManager,
+        roleManager,
+        app.Configuration["SeedAdmin:Email"],
+        app.Configuration["SeedAdmin:Password"],
+        logger);
 }
 
 if (app.Environment.IsDevelopment())
@@ -94,3 +111,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Exposed so integration tests can host the API with WebApplicationFactory<Program>.
+public partial class Program;
