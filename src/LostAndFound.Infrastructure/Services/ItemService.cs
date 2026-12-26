@@ -12,22 +12,29 @@ public interface IItemService
     Task<Result<PagedResult<ItemDto>>> SearchAsync(ItemSearchParameters p, CancellationToken ct = default);
     Task<Result<ItemDto>> GetByIdAsync(int id, CancellationToken ct = default);
     Task<Result<ItemDto>> CreateAsync(CreateItemRequest r, string userId, CancellationToken ct = default);
-    Task<Result<ItemDto>> UpdateAsync(int id, UpdateItemRequest r, string userId, CancellationToken ct = default);
-    Task<Result> DeleteAsync(int id, string userId, CancellationToken ct = default);
+    Task<Result<ItemDto>> UpdateAsync(int id, UpdateItemRequest r, string userId, bool isStaffOrAdmin = false, CancellationToken ct = default);
+    Task<Result> DeleteAsync(int id, string userId, bool isStaffOrAdmin = false, CancellationToken ct = default);
     Task<Result<IReadOnlyList<ItemDto>>> GetForOwnerAsync(string userId, CancellationToken ct = default);
 }
 
 public class ItemService : IItemService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IItemImageService _images;
 
-    public ItemService(ApplicationDbContext db) => _db = db;
+    public ItemService(ApplicationDbContext db, IItemImageService images)
+    {
+        _db = db;
+        _images = images;
+    }
 
     private static IQueryable<Item> WithNavs(IQueryable<Item> q) =>
         q.Include(i => i.Category)
          .Include(i => i.Location)
          .Include(i => i.ReportedBy)
-         .Include(i => i.Images);
+         .Include(i => i.Images)
+         .Include(i => i.Claims)
+         .AsSplitQuery();
 
     public async Task<Result<PagedResult<ItemDto>>> SearchAsync(ItemSearchParameters p, CancellationToken ct = default)
     {
@@ -96,11 +103,12 @@ public class ItemService : IItemService
         return Result<ItemDto>.Ok(Map(await WithNavs(_db.Items).FirstAsync(i => i.Id == item.Id, ct)));
     }
 
-    public async Task<Result<ItemDto>> UpdateAsync(int id, UpdateItemRequest r, string userId, CancellationToken ct = default)
+    public async Task<Result<ItemDto>> UpdateAsync(int id, UpdateItemRequest r, string userId, bool isStaffOrAdmin = false, CancellationToken ct = default)
     {
         var item = await WithNavs(_db.Items).FirstOrDefaultAsync(i => i.Id == id, ct);
         if (item is null) return Result<ItemDto>.Fail("Item not found", 404);
-        if (item.ReportedById != userId) return Result<ItemDto>.Fail("You can only edit your own reports", 403);
+        if (item.ReportedById != userId && !isStaffOrAdmin)
+            return Result<ItemDto>.Fail("You can only edit your own reports", 403);
 
         if (!await _db.Categories.AnyAsync(c => c.Id == r.CategoryId, ct))
             return Result<ItemDto>.Fail("Category not found", 404);
@@ -117,17 +125,33 @@ public class ItemService : IItemService
         item.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync(ct);
-        return Result<ItemDto>.Ok(Map(item));
+
+        // Reload navigations in case the category or location changed.
+        return Result<ItemDto>.Ok(Map(await WithNavs(_db.Items).AsNoTracking().FirstAsync(i => i.Id == id, ct)));
     }
 
-    public async Task<Result> DeleteAsync(int id, string userId, CancellationToken ct = default)
+    public async Task<Result> DeleteAsync(int id, string userId, bool isStaffOrAdmin = false, CancellationToken ct = default)
     {
-        var item = await _db.Items.FirstOrDefaultAsync(i => i.Id == id, ct);
+        var item = await _db.Items.Include(i => i.Images).FirstOrDefaultAsync(i => i.Id == id, ct);
         if (item is null) return Result.Fail("Item not found", 404);
-        if (item.ReportedById != userId) return Result.Fail("You can only delete your own reports", 403);
+        if (item.ReportedById != userId && !isStaffOrAdmin)
+            return Result.Fail("You can only delete your own reports", 403);
 
+        // Matches reference items with a Restrict FK, so they must be removed first.
+        var matches = await _db.ItemMatches
+            .Where(m => m.LostItemId == id || m.FoundItemId == id)
+            .ToListAsync(ct);
+        _db.ItemMatches.RemoveRange(matches);
+
+        var imagePaths = item.Images.Select(img => img.FilePath).ToList();
+
+        // Claims and images cascade in the database.
         _db.Items.Remove(item);
         await _db.SaveChangesAsync(ct);
+
+        foreach (var path in imagePaths)
+            _images.DeleteFile(path);
+
         return Result.Ok();
     }
 

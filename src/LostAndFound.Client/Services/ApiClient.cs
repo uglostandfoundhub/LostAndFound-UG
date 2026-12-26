@@ -37,10 +37,10 @@ public class ApiClient
 
     // ----- Items -----
     public async Task<PagedResult<ItemDto>?> GetItemsAsync(ItemSearchParameters p) =>
-        await _http.GetFromJsonAsync<PagedResult<ItemDto>>($"api/items{ToQuery(p)}");
+        await GetOrDefaultAsync<PagedResult<ItemDto>>($"api/items{ToQuery(p)}");
 
     public async Task<ItemDto?> GetItemAsync(int id) =>
-        await _http.GetFromJsonAsync<ItemDto>($"api/items/{id}");
+        await GetOrDefaultAsync<ItemDto>($"api/items/{id}");
 
     public async Task<ItemDto?> CreateItemAsync(CreateItemRequest request)
     {
@@ -62,10 +62,10 @@ public class ApiClient
 
     // ----- Lookups -----
     public async Task<IReadOnlyList<CategoryDto>?> GetCategoriesAsync() =>
-        await _http.GetFromJsonAsync<IReadOnlyList<CategoryDto>>("api/categories");
+        await GetOrDefaultAsync<IReadOnlyList<CategoryDto>>("api/categories");
 
     public async Task<IReadOnlyList<LocationDto>?> GetLocationsAsync() =>
-        await _http.GetFromJsonAsync<IReadOnlyList<LocationDto>>("api/locations");
+        await GetOrDefaultAsync<IReadOnlyList<LocationDto>>("api/locations");
 
     // ----- Items -----
     public async Task<IReadOnlyList<ItemDto>?> GetMyItemsAsync()
@@ -74,14 +74,16 @@ public class ApiClient
         return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<IReadOnlyList<ItemDto>>() : null;
     }
 
-    public async Task<ClaimDto?> CreateClaimAsync(int itemId, CreateClaimRequest request)
+    public async Task<(ClaimDto? Claim, string? Error)> CreateClaimAsync(int itemId, CreateClaimRequest request)
     {
         var resp = await _http.PostAsJsonAsync($"api/items/{itemId}/claims", request);
-        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<ClaimDto>() : null;
+        return resp.IsSuccessStatusCode
+            ? (await resp.Content.ReadFromJsonAsync<ClaimDto>(), null)
+            : (null, await ReadErrorAsync(resp));
     }
 
     public async Task<IReadOnlyList<ClaimDto>?> GetMyClaimsAsync() =>
-        await _http.GetFromJsonAsync<IReadOnlyList<ClaimDto>>("api/claims/mine");
+        await GetOrDefaultAsync<IReadOnlyList<ClaimDto>>("api/claims/mine");
 
     public async Task<ClaimDto?> ReviewClaimAsync(int id, ReviewClaimRequest request)
     {
@@ -91,14 +93,14 @@ public class ApiClient
 
     // ----- Claims (item-level, staff/admin) -----
     public async Task<IReadOnlyList<ClaimDto>?> GetItemClaimsAsync(int itemId) =>
-        await _http.GetFromJsonAsync<IReadOnlyList<ClaimDto>>($"api/items/{itemId}/claims");
+        await GetOrDefaultAsync<IReadOnlyList<ClaimDto>>($"api/items/{itemId}/claims");
 
     public async Task<IReadOnlyList<ClaimDto>?> GetAllClaimsAsync() =>
-        await _http.GetFromJsonAsync<IReadOnlyList<ClaimDto>>("api/claims");
+        await GetOrDefaultAsync<IReadOnlyList<ClaimDto>>("api/claims");
 
     // ----- Matches -----
     public async Task<IReadOnlyList<MatchDto>?> GetMyMatchesAsync() =>
-        await _http.GetFromJsonAsync<IReadOnlyList<MatchDto>>("api/matches");
+        await GetOrDefaultAsync<IReadOnlyList<MatchDto>>("api/matches");
 
     public async Task<IReadOnlyList<MatchDto>?> GenerateMatchesAsync(int itemId)
     {
@@ -114,7 +116,7 @@ public class ApiClient
 
     // ----- Notifications -----
     public async Task<IReadOnlyList<NotificationDto>?> GetMyNotificationsAsync() =>
-        await _http.GetFromJsonAsync<IReadOnlyList<NotificationDto>>("api/notifications");
+        await GetOrDefaultAsync<IReadOnlyList<NotificationDto>>("api/notifications");
 
     public async Task<bool> MarkNotificationReadAsync(int id)
     {
@@ -124,7 +126,7 @@ public class ApiClient
 
     // ----- Images -----
     public async Task<IReadOnlyList<ImageDto>?> GetItemImagesAsync(int itemId) =>
-        await _http.GetFromJsonAsync<IReadOnlyList<ImageDto>>($"api/items/{itemId}/images");
+        await GetOrDefaultAsync<IReadOnlyList<ImageDto>>($"api/items/{itemId}/images");
 
     public async Task<ImageDto?> UploadImageAsync(int itemId, string fileName, byte[] content, string contentType, bool isPrimary)
     {
@@ -149,6 +151,43 @@ public class ApiClient
         if (string.IsNullOrEmpty(path) || _http.BaseAddress is null)
             return path;
         return new Uri(_http.BaseAddress, path).ToString();
+    }
+
+    /// <summary>GET that returns default instead of throwing when the API answers with an error status.</summary>
+    private async Task<T?> GetOrDefaultAsync<T>(string url)
+    {
+        try
+        {
+            var resp = await _http.GetAsync(url);
+            return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<T>() : default;
+        }
+        catch (HttpRequestException)
+        {
+            // API unreachable: callers show their "could not load" message.
+            return default;
+        }
+    }
+
+    /// <summary>Extracts the "error" message from an API error response, or validation errors from a 400.</summary>
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage resp)
+    {
+        try
+        {
+            var body = await resp.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            if (body.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                if (body.TryGetProperty("error", out var error) && error.ValueKind == System.Text.Json.JsonValueKind.String)
+                    return error.GetString()!;
+                if (body.TryGetProperty("errors", out var errors) && errors.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    return string.Join(" ", errors.EnumerateObject()
+                        .SelectMany(p => p.Value.EnumerateArray().Select(v => v.GetString())));
+            }
+        }
+        catch (Exception)
+        {
+            // Body was empty or not JSON; fall through to the generic message.
+        }
+        return $"Request failed ({(int)resp.StatusCode}).";
     }
 
     private static string ToQuery(ItemSearchParameters p)

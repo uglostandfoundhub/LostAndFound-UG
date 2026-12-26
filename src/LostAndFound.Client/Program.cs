@@ -9,7 +9,7 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-var apiBase = builder.Configuration["ApiBaseUrl"] ?? "https://localhost:7070";
+var apiBase = builder.Configuration["ApiBaseUrl"] ?? "http://localhost:5074";
 
 builder.Services.AddScoped<ITokenStorage, TokenStorage>();
 builder.Services.AddScoped<AuthMessageHandler>();

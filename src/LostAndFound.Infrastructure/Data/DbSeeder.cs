@@ -2,6 +2,7 @@ using LostAndFound.Domain.Constants;
 using LostAndFound.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace LostAndFound.Infrastructure.Data;
 
@@ -10,12 +11,18 @@ public static class DbSeeder
     public static async Task SeedAsync(
         ApplicationDbContext context,
         UserManager<ApplicationUser> userManager,
-        RoleManager<IdentityRole> roleManager)
+        RoleManager<IdentityRole> roleManager,
+        string? adminEmail = null,
+        string? adminPassword = null,
+        ILogger? logger = null)
     {
-        await context.Database.MigrateAsync();
+        if (context.Database.IsRelational())
+            await context.Database.MigrateAsync();
+        else
+            await context.Database.EnsureCreatedAsync();
 
         await SeedRolesAsync(roleManager);
-        await SeedAdminAsync(userManager);
+        await SeedAdminAsync(userManager, adminEmail, adminPassword, logger);
         await SeedCategoriesAsync(context);
         await SeedLocationsAsync(context);
     }
@@ -31,12 +38,25 @@ public static class DbSeeder
         }
     }
 
-    private static async Task SeedAdminAsync(UserManager<ApplicationUser> userManager)
+    private static async Task SeedAdminAsync(
+        UserManager<ApplicationUser> userManager,
+        string? adminEmail,
+        string? adminPassword,
+        ILogger? logger)
     {
-        const string adminEmail = "admin@ug.edu.gh";
+        adminEmail = string.IsNullOrWhiteSpace(adminEmail) ? "admin@ug.edu.gh" : adminEmail;
 
         if (await userManager.FindByEmailAsync(adminEmail) is not null)
             return;
+
+        // The password is never hardcoded: it must come from configuration (SeedAdmin:Password),
+        // e.g. user secrets or an environment variable.
+        if (string.IsNullOrWhiteSpace(adminPassword))
+        {
+            logger?.LogWarning(
+                "No admin account exists and SeedAdmin:Password is not configured; skipping admin seeding.");
+            return;
+        }
 
         var admin = new ApplicationUser
         {
@@ -46,11 +66,16 @@ public static class DbSeeder
             EmailConfirmed = true
         };
 
-        var result = await userManager.CreateAsync(admin, "Admin@123!");
+        var result = await userManager.CreateAsync(admin, adminPassword);
 
         if (result.Succeeded)
         {
             await userManager.AddToRoleAsync(admin, Roles.Admin);
+        }
+        else
+        {
+            logger?.LogWarning("Could not seed admin account: {Errors}",
+                string.Join("; ", result.Errors.Select(e => e.Description)));
         }
     }
 

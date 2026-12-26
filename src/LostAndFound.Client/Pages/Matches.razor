@@ -74,8 +74,9 @@ else
 
     private async Task Generate(int itemId)
     {
-        var result = await Api.GenerateMatchesAsync(itemId);
-        if (result is not null) matches = result;
+        // Generate only returns newly created matches, so reload the full list afterwards.
+        await Api.GenerateMatchesAsync(itemId);
+        matches = await Api.GetMyMatchesAsync();
     }
 
     private async Task Dismiss(int id)

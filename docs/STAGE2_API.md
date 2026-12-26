@@ -76,7 +76,9 @@ The EF migration `InitialCreate` is committed. To run:
 3. `dotnet run --project src/LostAndFound.Api` — `DbSeeder` applies the migration and
    seeds roles, the admin user, 11 categories and 18 locations on first start.
 
-> Default admin: `admin@ug.edu.gh` / `Admin@123!` — change before any public deployment.
+> Admin account: seeded from `SeedAdmin:Email` / `SeedAdmin:Password` configuration (see
+> `appsettings.Development.example.json`). Registration always creates a **Student**; Staff/Admin
+> roles are never self-assigned.
 
 ---
 
